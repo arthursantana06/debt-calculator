@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { TransformarDividas } from './TransformarDividas';
+import type { DadosTransformacao } from './TransformarDividas';
 import {
   X,
   ChevronLeft,
@@ -18,6 +20,7 @@ import {
   Save,
   Loader2,
   CornerDownRight,
+  Shuffle,
 } from 'lucide-react';
 import { calculateTotalSummary, parseLocalDate, toDateKey } from '../utils/calculations';
 import type { Debt, Payment } from '../utils/calculations';
@@ -97,7 +100,7 @@ export function FlowSimulator({
   const [selectedDate, setSelectedDate] = useState(hojeStr);
   const [viewYear, setViewYear] = useState(hoje.getFullYear());
   const [viewMonth, setViewMonth] = useState(hoje.getMonth());
-  const [formAberto, setFormAberto] = useState<'divida' | 'abatimento' | null>(null);
+  const [formAberto, setFormAberto] = useState<'divida' | 'abatimento' | 'transformar' | null>(null);
 
   const allDebts = useMemo(() => [...debts, ...simDebts], [debts, simDebts]);
   const allPayments = useMemo(() => [...payments, ...simPayments], [payments, simPayments]);
@@ -179,7 +182,57 @@ export function FlowSimulator({
     setFormAberto(null);
   };
 
+  /**
+   * Transformação hipotética: as origens (reais ou simuladas) são quitadas pelo
+   * saldo do dia e nasce uma dívida simulada. O id_transformacao liga as partes,
+   * como no app real, para os totais e a rentabilidade não contarem o saldo duas vezes.
+   */
+  const adicionarTransformacaoSimulada = async (dados: DadosTransformacao) => {
+    const idTransformacao = createSimId('transformacao');
+    const agora = new Date().toISOString();
+    setSimDebts((prev) => [
+      ...prev,
+      {
+        id: createSimId('divida'),
+        created_at: agora,
+        data_divida: dados.data,
+        tipo_juros: 'Compostos',
+        status: 'Ativa',
+        ...dados.nova,
+        id_transformacao: idTransformacao,
+      },
+    ]);
+    setSimPayments((prev) => [
+      ...prev,
+      ...dados.origens.map((o) => ({
+        id: createSimId('abatimento'),
+        id_divida: o.id,
+        created_at: agora,
+        data_pagamento: dados.data,
+        valor: o.saldo,
+        descricao: `Transformada em "${dados.nova.descricao}"`,
+        id_transformacao: idTransformacao,
+      })),
+    ]);
+    setFormAberto(null);
+    return true;
+  };
+
+  /** Remove uma transformação simulada inteira: a dívida nova e as conversões. */
+  const removerTransformacaoSimulada = (idTransformacao: string) => {
+    const novas = new Set(simDebts.filter((d) => d.id_transformacao === idTransformacao).map((d) => d.id));
+    setSimDebts((prev) => prev.filter((d) => d.id_transformacao !== idTransformacao));
+    setSimPayments((prev) =>
+      prev.filter((p) => p.id_transformacao !== idTransformacao && !novas.has(p.id_divida))
+    );
+  };
+
   const removerDividaSimulada = (id: string) => {
+    const alvo = simDebts.find((d) => d.id === id);
+    if (alvo?.id_transformacao) {
+      removerTransformacaoSimulada(alvo.id_transformacao);
+      return;
+    }
     setSimDebts((prev) => prev.filter((d) => d.id !== id));
     // Abatimentos órfãos seriam invisíveis no cálculo; removidos junto.
     setSimPayments((prev) => prev.filter((p) => p.id_divida !== id));
@@ -394,7 +447,14 @@ export function FlowSimulator({
                       className="flex items-center justify-between p-2.5 bg-zinc-900/10 border border-zinc-900 rounded-lg text-[11px]"
                     >
                       <div className="min-w-0">
-                        <span className="font-semibold text-zinc-200 block truncate">{d.descricao}</span>
+                        <span className="font-semibold text-zinc-200 flex items-center gap-1.5 min-w-0">
+                          <span className="truncate">{d.descricao}</span>
+                          {d.id_transformacao && (
+                            <span className="text-[9px] font-medium text-zinc-400 bg-zinc-900 border border-zinc-800 px-1 py-0.5 rounded flex-shrink-0">
+                              Transformada
+                            </span>
+                          )}
+                        </span>
                         <span className="text-[9px] text-zinc-550 font-mono">
                           {d.taxa_juros}% ao {(d.periodo_juros || 'Mês').toLowerCase()}
                         </span>
@@ -406,6 +466,7 @@ export function FlowSimulator({
                         <button
                           onClick={() => removerDividaSimulada(d.id)}
                           className="p-1 text-zinc-650 hover:text-zinc-300 transition-colors cursor-pointer"
+                          title={d.id_transformacao ? 'Remover a transformação inteira' : 'Remover'}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -420,7 +481,9 @@ export function FlowSimulator({
                         className="flex items-center justify-between p-2.5 bg-zinc-900/10 border border-zinc-900 rounded-lg text-[11px]"
                       >
                         <div className="min-w-0">
-                          <span className="font-semibold text-zinc-200 block truncate">Abatimento</span>
+                          <span className="font-semibold text-zinc-200 block truncate">
+                            {p.descricao ?? 'Abatimento'}
+                          </span>
                           <span className="text-[9px] text-zinc-550 block truncate">
                             {alvo ? alvo.descricao : 'dívida removida'}
                           </span>
@@ -430,8 +493,13 @@ export function FlowSimulator({
                             -{formatCurrency(Number(p.valor))}
                           </span>
                           <button
-                            onClick={() => setSimPayments((prev) => prev.filter((x) => x.id !== p.id))}
+                            onClick={() =>
+                              p.id_transformacao
+                                ? removerTransformacaoSimulada(p.id_transformacao)
+                                : setSimPayments((prev) => prev.filter((x) => x.id !== p.id))
+                            }
                             className="p-1 text-zinc-650 hover:text-zinc-300 transition-colors cursor-pointer"
+                            title={p.id_transformacao ? 'Remover a transformação inteira' : 'Remover'}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -457,6 +525,29 @@ export function FlowSimulator({
                   onCancel={() => setFormAberto(null)}
                   onSubmit={adicionarAbatimentoSimulado}
                 />
+              ) : formAberto === 'transformar' ? (
+                <div className="minimal-card rounded-xl p-4 border border-zinc-855 bg-zinc-900/10 space-y-3 animate-fadeIn">
+                  <div className="flex items-center justify-between border-b border-zinc-900 pb-2.5">
+                    <h4 className="font-bold text-zinc-200 text-[10px] uppercase tracking-wider">
+                      Transformação simulada em {formatDate(selectedDate)}
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setFormAberto(null)}
+                      className="p-1 text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <TransformarDividas
+                    key={selectedDate}
+                    debts={allDebts}
+                    payments={allPayments}
+                    dataFixa={selectedDate}
+                    onTransformar={adicionarTransformacaoSimulada}
+                    onDone={() => setFormAberto(null)}
+                  />
+                </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -470,6 +561,12 @@ export function FlowSimulator({
                     className="flex items-center justify-center gap-1.5 py-2.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-350 font-bold rounded-lg text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 stroke-[2.5]" /> Abatimento
+                  </button>
+                  <button
+                    onClick={() => setFormAberto('transformar')}
+                    className="col-span-2 flex items-center justify-center gap-1.5 py-2.5 bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-zinc-350 font-bold rounded-lg text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" /> Transformar dívidas
                   </button>
                 </div>
               )}

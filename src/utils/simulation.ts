@@ -28,7 +28,7 @@ export function isSimulated(id: string): boolean {
  * Um contador por sessão não basta: ao reabrir um fluxo salvo, os IDs gravados
  * colidiriam com os novos. Tempo + aleatório é único o suficiente.
  */
-export function createSimId(kind: 'divida' | 'abatimento'): string {
+export function createSimId(kind: 'divida' | 'abatimento' | 'transformacao'): string {
   const aleatorio = Math.random().toString(36).slice(2, 8);
   return `${SIM_PREFIX}${kind}-${Date.now().toString(36)}-${aleatorio}`;
 }

@@ -20,6 +20,11 @@ interface TransformarDividasProps {
   payments: Payment[];
   onTransformar: (dados: DadosTransformacao) => Promise<boolean>;
   onDone: () => void;
+  /**
+   * Simulador: a data é o dia selecionado no calendário (pode ser futura) e não
+   * há diálogo de confirmação — nada é gravado no banco.
+   */
+  dataFixa?: string;
 }
 
 const formatCurrency = (val: number) =>
@@ -34,9 +39,11 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
  * pelo saldo da data e cria uma dívida nova com valor e juros renegociados.
  * Uma só = alterar (novos juros dali em diante); várias = juntar.
  */
-export function TransformarDividas({ debts, payments, onTransformar, onDone }: TransformarDividasProps) {
+export function TransformarDividas({ debts, payments, onTransformar, onDone, dataFixa }: TransformarDividasProps) {
   const hoje = new Date().toLocaleDateString('en-CA');
-  const [data, setData] = useState(hoje);
+  const [dataEscolhida, setData] = useState(hoje);
+  const data = dataFixa ?? dataEscolhida;
+  const simulada = dataFixa !== undefined;
   const [selecionadas, setSelecionadas] = useState<string[]>([]);
   const [descricao, setDescricao] = useState('');
   const [valorEditado, setValorEditado] = useState<string | null>(null);
@@ -86,7 +93,7 @@ export function TransformarDividas({ debts, payments, onTransformar, onDone }: T
       escolhidas.length === 1
         ? `"${escolhidas[0].debt.descricao}" será quitada em ${formatDate(data)} e substituída por "${nome}".`
         : `${escolhidas.length} dívidas serão quitadas em ${formatDate(data)} e juntadas em "${nome}".`;
-    if (!window.confirm(`${resumo}\n\nNovo valor: ${formatCurrency(valor)} a ${taxa || 0}% ao ${periodo.toLowerCase()}.\nDá para desfazer pelo histórico de abatimentos.`)) {
+    if (!simulada && !window.confirm(`${resumo}\n\nNovo valor: ${formatCurrency(valor)} a ${taxa || 0}% ao ${periodo.toLowerCase()}.\nDá para desfazer pelo histórico de abatimentos.`)) {
       return;
     }
 
@@ -108,13 +115,14 @@ export function TransformarDividas({ debts, payments, onTransformar, onDone }: T
       <p className="text-[10px] text-zinc-500 leading-relaxed flex gap-1.5">
         <Info className="w-3 h-3 mt-0.5 flex-shrink-0 text-zinc-600" />
         <span>
-          As dívidas escolhidas são quitadas pelo saldo da data e vão para o arquivo, com o histórico intacto. No lugar
-          delas nasce uma dívida nova com o valor e os juros abaixo. Uma só = alterar os juros dali em diante; várias =
-          juntar tudo em uma.
+          {simulada
+            ? 'Hipotético: as dívidas escolhidas (reais ou simuladas) são quitadas pelo saldo deste dia e substituídas por uma nova. Nada vai para o banco; entra no fluxo como as outras mutações.'
+            : 'As dívidas escolhidas são quitadas pelo saldo da data e vão para o arquivo, com o histórico intacto. No lugar delas nasce uma dívida nova com o valor e os juros abaixo. Uma só = alterar os juros dali em diante; várias = juntar tudo em uma.'}
         </span>
       </p>
 
-      {/* Data da transformação */}
+      {/* Data da transformação (no simulador, é o dia selecionado) */}
+      {!simulada && (
       <div className="space-y-1.5">
         <label className="text-[10px] font-semibold text-zinc-500 flex items-center gap-1 uppercase tracking-wider">
           <Calendar className="w-3 h-3 text-zinc-650" /> Data da transformação
@@ -130,6 +138,7 @@ export function TransformarDividas({ debts, payments, onTransformar, onDone }: T
           className="w-full bg-zinc-950 border border-zinc-900 rounded-lg px-3 py-2 text-xs text-zinc-200 focus-minimal [color-scheme:dark]"
         />
       </div>
+      )}
 
       {/* Dívidas de origem */}
       <div className="space-y-2">
