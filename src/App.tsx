@@ -318,7 +318,7 @@ function App() {
 
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center overflow-x-hidden">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-zinc-950 text-zinc-100 flex flex-col items-center overflow-x-hidden">
       {/* Header Container */}
       <header className="w-full max-w-[28rem] md:max-w-3xl lg:max-w-6xl px-4 pt-6 pb-3 flex items-center justify-between">
         {/* Menu de seções: simulador, fluxo simplificado e rentabilidade */}
@@ -391,7 +391,7 @@ function App() {
       </header>
 
       {/* Main Container */}
-      <main className="w-full max-w-[28rem] md:max-w-3xl lg:max-w-6xl flex-1 flex flex-col py-2">
+      <main className="w-full max-w-[28rem] md:max-w-3xl lg:max-w-6xl flex-1 lg:min-h-0 flex flex-col py-2">
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 text-zinc-550 space-y-3">
             <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
@@ -399,9 +399,10 @@ function App() {
           </div>
         ) : (
           <>
-            {/* PC: duas colunas (painel à esquerda, listas à direita). Celular e tablet: uma coluna, mesma ordem. */}
-            <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-4 lg:items-start">
-            <div className="space-y-4 lg:space-y-0">
+            {/* PC: tela fixa em duas colunas — painel até as anotações à esquerda, listas à direita com
+                rolagem própria. Celular e tablet: uma coluna, mesma ordem, a página rola inteira. */}
+            <div className="lg:flex-1 lg:min-h-0 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-4">
+            <div className="space-y-4 lg:space-y-0 lg:min-h-0 lg:overflow-y-auto">
             {/* Formulários abertos pelos botões do cabeçalho, logo abaixo dele */}
             {formAberto && (
               <div className="px-4 mb-4">
@@ -426,7 +427,10 @@ function App() {
 
             {/* Seção de Anotações */}
             <NotesSection />
+            </div>
 
+            {/* Listas: fluxos planejados, dívidas e abatimentos */}
+            <div className="flex-1 space-y-4 mt-4 lg:mt-0 lg:min-h-0 lg:overflow-y-auto">
               <SavedFlowsList
                 flows={flows}
                 debts={debts}
@@ -436,10 +440,6 @@ function App() {
                 onOpenRentabilidade={(flow) => setRentabilidade({ fluxo: flow })}
                 onDeleteFlow={handleDeleteFlow}
               />
-            </div>
-
-            {/* Listas cronológicas */}
-            <div className="flex-1 space-y-4 mt-4 lg:mt-0">
               <DebtList
                 debts={debts}
                 payments={payments}
