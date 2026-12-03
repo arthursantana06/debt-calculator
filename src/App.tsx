@@ -12,6 +12,7 @@ import { PaymentForm } from './components/PaymentForm';
 import { GlobalPaymentsList } from './components/GlobalPaymentsList';
 import { FlowSimulator } from './components/FlowSimulator';
 import { SavedFlowsList } from './components/SavedFlowsList';
+import { ProximaMovimentacao } from './components/ProximaMovimentacao';
 import { Loader2, FlaskConical, ListOrdered, LineChart, Plus, Menu } from 'lucide-react';
 import { runMathTests } from './utils/calculations.test';
 
@@ -416,7 +417,9 @@ function App() {
             )}
 
             {/* Dashboard no topo */}
-            <Dashboard debts={debts} payments={payments} />
+            <Dashboard debts={debts} payments={payments}>
+              <ProximaMovimentacao flows={flows} debts={debts} payments={payments} />
+            </Dashboard>
 
             {/* Banner de setup caso não esteja configurado */}
             {!isSupabaseConfigured && <SetupInstructions />}

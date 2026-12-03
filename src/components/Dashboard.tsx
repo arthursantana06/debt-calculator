@@ -1,12 +1,15 @@
+import type { ReactNode } from 'react';
 import { calculateTotalSummary } from '../utils/calculations';
 import type { Debt, Payment } from '../utils/calculations';
 
 interface DashboardProps {
   debts: Debt[];
   payments: Payment[];
+  /** Conteúdo logo abaixo dos cards de detalhamento (o balão da próxima movimentação). */
+  children?: ReactNode;
 }
 
-export function Dashboard({ debts, payments }: DashboardProps) {
+export function Dashboard({ debts, payments, children }: DashboardProps) {
   const summary = calculateTotalSummary(debts, payments);
 
   const formatCurrency = (val: number) => {
@@ -60,6 +63,8 @@ export function Dashboard({ debts, payments }: DashboardProps) {
           </div>
         </div>
       </div>
+
+      {children}
     </div>
   );
 }
