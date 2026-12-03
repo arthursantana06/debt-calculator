@@ -130,7 +130,9 @@ export function PaymentModal({
                   <div className="space-y-1">
                     <h5 className="font-semibold text-[10px] uppercase tracking-wider text-zinc-350">Ação Irreversível</h5>
                     <p className="text-[10px] text-zinc-550 leading-relaxed">
-                      Esta dívida e todos os seus abatimentos associados serão excluídos permanentemente.
+                      {debt.id_transformacao
+                        ? 'Esta dívida nasceu de uma transformação: excluí-la desfaz a transformação, e as dívidas de origem voltam a correr com os juros antigos.'
+                        : 'Esta dívida e todos os seus abatimentos associados serão excluídos permanentemente.'}
                     </p>
                   </div>
                 </div>

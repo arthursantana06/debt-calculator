@@ -14,7 +14,15 @@
  * próprio contrato, não um valor de mercado.
  */
 
-import { buildDebtMutations, calculateDebtDetails, calculateTotalSummary, parseLocalDate, startOfDay, toDateKey } from './calculations';
+import {
+  buildDebtMutations,
+  calculateDebtDetails,
+  calculateTotalSummary,
+  parseLocalDate,
+  startOfDay,
+  toDateKey,
+  transformacoesInternas,
+} from './calculations';
 import type { Debt, Payment } from './calculations';
 
 export type Visao = 'credor' | 'devedor';
@@ -196,6 +204,8 @@ export interface Movimento {
 export function movimentosDoCredor(debts: Debt[], payments: Payment[], ate: Date): Movimento[] {
   const limite = toDateKey(startOfDay(ate));
   const movimentos: Movimento[] = [];
+  // Transformação com os dois lados no conjunto: a conversão não é caixa.
+  const { pagamentosInternos, convertidoPorDivida } = transformacoesInternas(debts, payments);
 
   debts.forEach((debt) => {
     if (debt.data_divida > limite) return;
@@ -204,10 +214,10 @@ export function movimentosDoCredor(debts: Debt[], payments: Payment[], ate: Date
       id_divida: debt.id,
       tipo: 'divida',
       data: debt.data_divida,
-      valor: -debt.valor_inicial,
+      valor: -(debt.valor_inicial - (convertidoPorDivida.get(debt.id) ?? 0)),
     });
     buildDebtMutations(debt, payments)
-      .filter((m) => m.data <= limite && m.valor > 0)
+      .filter((m) => m.data <= limite && m.valor > 0 && !pagamentosInternos.has(m.id))
       .forEach((m) =>
         movimentos.push({ id: m.id, id_divida: debt.id, tipo: 'abatimento', data: m.data, valor: m.valor })
       );

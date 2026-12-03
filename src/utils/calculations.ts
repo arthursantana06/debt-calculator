@@ -18,6 +18,8 @@ export interface Debt {
   tipo_juros: 'Simples' | 'Compostos';
   periodo_juros?: 'Dia' | 'Mês' | 'Ano'; // Período dos juros
   status: 'Ativa' | 'Quitada';
+  /** Preenchido quando a dívida nasceu de uma transformação (renegociação/consolidação). */
+  id_transformacao?: string | null;
 }
 
 export interface Payment {
@@ -28,6 +30,38 @@ export interface Payment {
   valor: number;
   /** Nome livre do abatimento (ex.: "PIX de março"). Opcional: registros antigos não têm. */
   descricao?: string | null;
+  /**
+   * Conversão de uma transformação: quita a dívida de origem pelo saldo e vira
+   * o valor inicial da dívida nova com o mesmo id. Não é dinheiro que mudou de mão.
+   */
+  id_transformacao?: string | null;
+}
+
+/**
+ * Transformações cujos dois lados (origem e dívida nova) estão no conjunto
+ * analisado. Só essas se anulam: o abatimento de conversão não é pagamento e a
+ * parte convertida do valor inicial da dívida nova não é capital novo.
+ * Com um lado de fora (ex.: filtro por uma dívida só), a conversão volta a
+ * contar como pagamento/capital daquela dívida, o que mantém cada uma coerente.
+ */
+export function transformacoesInternas(debts: Debt[], payments: Payment[]) {
+  const ids = new Set(debts.map((d) => d.id));
+  const pagamentosInternos = new Set<string>();
+  const convertidoPorDivida = new Map<string, number>();
+
+  debts.forEach((nova) => {
+    if (!nova.id_transformacao) return;
+    let soma = 0;
+    payments.forEach((p) => {
+      if (p.id_transformacao === nova.id_transformacao && p.id_divida !== nova.id && ids.has(p.id_divida)) {
+        pagamentosInternos.add(p.id);
+        soma += Number(p.valor) || 0;
+      }
+    });
+    if (soma > 0) convertidoPorDivida.set(nova.id, Math.round(soma * 100) / 100);
+  });
+
+  return { pagamentosInternos, convertidoPorDivida };
 }
 
 export interface CalculatedDebtDetails {
@@ -207,6 +241,8 @@ export interface PaymentEvent {
   alocacoes: PaymentAllocation[];
   /** Nome do abatimento, quando registrado. As linhas de um lote compartilham o mesmo. */
   descricao?: string;
+  /** Conversão de uma transformação (não é pagamento): o id liga à dívida nova. */
+  id_transformacao?: string;
 }
 
 /** Tolerância, em ms, para considerar duas linhas parte do mesmo lote. */
@@ -230,15 +266,41 @@ export function groupPaymentsIntoEvents(payments: Payment[], debts: Debt[]): Pay
     return Number.isNaN(t) ? 0 : t;
   };
 
-  // Agrupa primeiro por data de pagamento; dentro dela, por lote de inserção.
+  const eventos: PaymentEvent[] = [];
+
+  // Conversões de uma transformação têm vínculo explícito: agrupam pelo id, sem heurística.
+  const porTransformacao = new Map<string, Payment[]>();
+  payments.forEach((pay) => {
+    if (!pay.id_transformacao) return;
+    const lista = porTransformacao.get(pay.id_transformacao) || [];
+    lista.push(pay);
+    porTransformacao.set(pay.id_transformacao, lista);
+  });
+  porTransformacao.forEach((linhas, idT) => {
+    const alocacoes = linhas.map((pay) => ({
+      id: pay.id,
+      id_divida: pay.id_divida,
+      descricao: descricaoDe(pay.id_divida),
+      valor: Number(pay.valor) || 0,
+    }));
+    eventos.push({
+      key: `transformacao-${idT}`,
+      data_pagamento: linhas[0].data_pagamento,
+      valorTotal: Math.round(alocacoes.reduce((s, a) => s + a.valor, 0) * 100) / 100,
+      alocacoes,
+      descricao: linhas.find((p) => p.descricao)?.descricao?.trim() || 'Transformação',
+      id_transformacao: idT,
+    });
+  });
+
+  // Os demais: primeiro por data de pagamento; dentro dela, por lote de inserção.
   const porData = new Map<string, Payment[]>();
   payments.forEach((pay) => {
+    if (pay.id_transformacao) return;
     const lista = porData.get(pay.data_pagamento) || [];
     lista.push(pay);
     porData.set(pay.data_pagamento, lista);
   });
-
-  const eventos: PaymentEvent[] = [];
 
   porData.forEach((linhas, data) => {
     const ordenadas = [...linhas].sort((a, b) => instanteDe(a) - instanteDe(b));
@@ -350,13 +412,21 @@ export function calculateTotalSummary(debts: Debt[], payments: Payment[], curren
   let dividasAtivasCount = 0;
   let dividasQuitadasCount = 0;
 
+  // Transformações internas: o saldo convertido não é pagamento nem capital novo.
+  const { pagamentosInternos, convertidoPorDivida } = transformacoesInternas(debts, payments);
+  const limite = toDateKey(startOfDay(currentDate));
+  const conversaoAplicada = (debt: Debt) =>
+    buildDebtMutations(debt, payments)
+      .filter((m) => pagamentosInternos.has(m.id) && m.data <= limite)
+      .reduce((s, m) => s + m.valor, 0);
+
   debts.forEach((debt) => {
     const details = calculateDebtDetails(debt, payments, currentDate, debts);
     if (!details.vigente) return;
 
-    totalOriginal += details.valorOriginal;
+    totalOriginal += details.valorOriginal - (convertidoPorDivida.get(debt.id) ?? 0);
     totalJuros += details.jurosAcumulados;
-    totalAmortizado += details.totalAmortizado;
+    totalAmortizado += details.totalAmortizado - (pagamentosInternos.size ? conversaoAplicada(debt) : 0);
     saldoTotal += details.saldoAtual;
 
     if (details.saldoAtual <= 0.01) {

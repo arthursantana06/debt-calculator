@@ -51,6 +51,11 @@ export function DebtItem({ debt, payments, onClick }: DebtItemProps) {
             <h4 className="font-semibold text-xs transition text-zinc-200 group-hover:text-white">
               {debt.descricao}
             </h4>
+            {debt.id_transformacao && (
+              <span className="text-[9px] font-medium text-zinc-400 bg-zinc-900 border border-zinc-800 px-1 py-0.5 rounded">
+                Transformada
+              </span>
+            )}
             {!details.vigente && (
               <span className="text-[9px] font-medium text-zinc-500 bg-zinc-900 border border-zinc-850 px-1 py-0.5 rounded">
                 Ainda não iniciada

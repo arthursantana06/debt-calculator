@@ -68,7 +68,11 @@ alter publication supabase_realtime add table dividas;
 alter publication supabase_realtime add table abatimentos;
 
 -- 7. Banco já existente: nome do abatimento (descrição livre)
-alter table abatimentos add column if not exists descricao text;`;
+alter table abatimentos add column if not exists descricao text;
+
+-- 8. Banco já existente: vínculo das transformações (renegociação/junção de dívidas)
+alter table dividas add column if not exists id_transformacao uuid;
+alter table abatimentos add column if not exists id_transformacao uuid;`;
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calendar, Trash2, Coins, CornerDownRight } from 'lucide-react';
+import { Calendar, Trash2, Coins, CornerDownRight, Shuffle, Undo2 } from 'lucide-react';
 import { groupPaymentsIntoEvents } from '../utils/calculations';
 import type { Payment, Debt } from '../utils/calculations';
 import { SearchBar } from './SearchBar';
@@ -13,9 +13,11 @@ interface GlobalPaymentsListProps {
   debts: Debt[];
   payments: Payment[];
   onDeletePayment: (id: string) => Promise<void>;
+  /** Desfaz uma transformação inteira: conversões e dívida nova. */
+  onDesfazerTransformacao: (idTransformacao: string) => Promise<void>;
 }
 
-export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalPaymentsListProps) {
+export function GlobalPaymentsList({ debts, payments, onDeletePayment, onDesfazerTransformacao }: GlobalPaymentsListProps) {
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [termo, setTermo] = useState('');
   const [periodo, setPeriodo] = useState<Periodo>(PERIODO_VAZIO);
@@ -76,6 +78,21 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
     }
   };
 
+  const handleDesfazer = async (chave: string, idT: string, qtd: number) => {
+    const nova = debts.find((d) => d.id_transformacao === idT);
+    const pergunta =
+      `Desfazer a transformação${nova ? ` em "${nova.descricao}"` : ''}?\n\n` +
+      `${qtd === 1 ? 'A dívida de origem volta' : `As ${qtd} dívidas de origem voltam`} a correr com os juros antigos, ` +
+      'e a dívida nova é excluída junto com os abatimentos lançados nela.';
+    if (!window.confirm(pergunta)) return;
+    setLoadingKey(chave);
+    try {
+      await onDesfazerTransformacao(idT);
+    } finally {
+      setLoadingKey(null);
+    }
+  };
+
   const handleDeleteAllocation = async (id: string, descricao: string) => {
     if (window.confirm(`Deseja excluir apenas a parcela dirigida a "${descricao}"?`)) {
       await removerLinhas(id, [id]);
@@ -113,7 +130,9 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
         <div className="grid grid-cols-1 gap-2">
           {visiveis.map((ev) => {
             const ids = ev.alocacoes.map((a) => a.id);
-            const repartido = ev.alocacoes.length > 1;
+            const transformacao = ev.id_transformacao;
+            // Na transformação as parcelas não se removem uma a uma: só o todo se desfaz.
+            const repartido = ev.alocacoes.length > 1 && !transformacao;
             const ocupado = loadingKey === ev.key || ids.some((id) => loadingKey === id);
 
             return (
@@ -125,8 +144,17 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
                 <div className="flex items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <h5 className="font-semibold text-zinc-200 leading-snug flex items-center gap-1.5 min-w-0">
-                      <Coins className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                      {transformacao ? (
+                        <Shuffle className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                      ) : (
+                        <Coins className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
+                      )}
                       <span className="truncate">{ev.descricao ?? 'Abatimento'}</span>
+                      {transformacao && (
+                        <span className="text-[9px] font-medium text-zinc-400 bg-zinc-900 border border-zinc-800 px-1 py-0.5 rounded flex-shrink-0">
+                          Transformação
+                        </span>
+                      )}
                       {repartido && (
                         <span className="text-[9px] font-medium text-zinc-500 bg-zinc-900 border border-zinc-850 px-1 py-0.5 rounded">
                           {ev.alocacoes.length} dívidas
@@ -144,14 +172,25 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
                       -{formatCurrency(ev.valorTotal)}
                     </span>
 
-                    <button
-                      onClick={() => handleDeleteEvent(ev.key, ids)}
-                      disabled={ocupado}
-                      className="p-1 text-zinc-650 hover:text-zinc-350 disabled:opacity-30 transition-colors cursor-pointer"
-                      title={repartido ? 'Remover o abatimento inteiro' : 'Remover Abatimento'}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {transformacao ? (
+                      <button
+                        onClick={() => handleDesfazer(ev.key, transformacao, ev.alocacoes.length)}
+                        disabled={ocupado}
+                        className="p-1 text-zinc-650 hover:text-zinc-350 disabled:opacity-30 transition-colors cursor-pointer"
+                        title="Desfazer a transformação"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleDeleteEvent(ev.key, ids)}
+                        disabled={ocupado}
+                        className="p-1 text-zinc-650 hover:text-zinc-350 disabled:opacity-30 transition-colors cursor-pointer"
+                        title={repartido ? 'Remover o abatimento inteiro' : 'Remover Abatimento'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

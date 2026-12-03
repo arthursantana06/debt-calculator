@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { X, Calendar, DollarSign, Tag, ChevronDown } from 'lucide-react';
+import type { Debt, Payment } from '../utils/calculations';
+import { TransformarDividas } from './TransformarDividas';
+import type { DadosTransformacao } from './TransformarDividas';
 
 interface DebtFormProps {
   /** Aberto pelo botão do cabeçalho do App. */
@@ -14,10 +17,15 @@ interface DebtFormProps {
     periodo_juros?: 'Dia' | 'Mês' | 'Ano';
     status: 'Ativa' | 'Quitada';
   }) => Promise<boolean>;
+  /** Para a aba "Transformar dívidas". */
+  debts: Debt[];
+  payments: Payment[];
+  onTransformar: (dados: DadosTransformacao) => Promise<boolean>;
 }
 
-export function DebtForm({ onAddDebt, isOpen, onClose }: DebtFormProps) {
+export function DebtForm({ onAddDebt, isOpen, onClose, debts, payments, onTransformar }: DebtFormProps) {
   const [loading, setLoading] = useState(false);
+  const [modo, setModo] = useState<'nova' | 'transformar'>('nova');
   
   // Estados do formulário
   const [descricao, setDescricao] = useState('');
@@ -68,7 +76,9 @@ export function DebtForm({ onAddDebt, isOpen, onClose }: DebtFormProps) {
       <div className="minimal-card rounded-xl p-5 border border-zinc-855 bg-zinc-900/10 relative animate-slideDown">
         {/* Cabeçalho do Form */}
         <div className="flex items-center justify-between mb-4 border-b border-zinc-900 pb-3">
-          <h3 className="font-bold text-zinc-200 text-xs uppercase tracking-wider">Registrar Nova Dívida</h3>
+          <h3 className="font-bold text-zinc-200 text-xs uppercase tracking-wider">
+            {modo === 'nova' ? 'Registrar Nova Dívida' : 'Transformar Dívidas'}
+          </h3>
           <button
             onClick={() => onClose()}
             className="p-1 text-zinc-500 hover:text-zinc-300 rounded-lg hover:bg-zinc-900 transition-colors"
@@ -77,7 +87,25 @@ export function DebtForm({ onAddDebt, isOpen, onClose }: DebtFormProps) {
           </button>
         </div>
 
-        {/* Form */}
+        {/* Abas: dívida nova ou transformação das existentes */}
+        <div className="grid grid-cols-2 gap-1 p-1 mb-4 bg-zinc-900/30 border border-zinc-900 rounded-lg">
+          {(['nova', 'transformar'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setModo(m)}
+              className={`py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                modo === m ? 'bg-zinc-100 text-zinc-950' : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              {m === 'nova' ? 'Nova dívida' : 'Transformar dívidas'}
+            </button>
+          ))}
+        </div>
+
+        {modo === 'transformar' ? (
+          <TransformarDividas debts={debts} payments={payments} onTransformar={onTransformar} onDone={onClose} />
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Campo: Descrição */}
           <div className="space-y-1.5">
@@ -185,6 +213,7 @@ export function DebtForm({ onAddDebt, isOpen, onClose }: DebtFormProps) {
             )}
           </button>
         </form>
+        )}
       </div>
     </div>
   );

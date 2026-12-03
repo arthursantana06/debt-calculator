@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { db, generateUUID, isSupabaseConfigured } from './supabaseClient';
 import type { Debt, Payment } from './utils/calculations';
 import type { SavedFlow } from './utils/simulation';
+import type { DadosTransformacao } from './components/TransformarDividas';
 import { Dashboard } from './components/Dashboard';
 import { DebtForm } from './components/DebtForm';
 import { DebtList } from './components/DebtList';
@@ -208,7 +209,8 @@ function App() {
 
       if (payData && !isSupabaseConfigured) {
         const addedPayments = Array.isArray(payData) ? payData : [payData];
-        setPayments((prev) => [...prev, ...addedPayments]);
+        // O mock também dispara o realtime: sem filtrar, o abatimento aparecia duplicado.
+        setPayments((prev) => [...prev, ...addedPayments.filter((a) => !prev.some((p) => p.id === a.id))]);
       }
       return true;
     } catch (err) {
@@ -232,8 +234,89 @@ function App() {
     }
   };
 
+  // 5b. Ações: Transformar dívidas (alterar uma ou juntar várias numa nova)
+  const handleTransformar = async (dados: DadosTransformacao): Promise<boolean> => {
+    const idTransformacao = generateUUID();
+    const novaDivida = {
+      id: generateUUID(),
+      data_divida: dados.data,
+      descricao: dados.nova.descricao,
+      valor_inicial: dados.nova.valor_inicial,
+      taxa_juros: dados.nova.taxa_juros,
+      tipo_juros: 'Compostos' as const,
+      periodo_juros: dados.nova.periodo_juros,
+      status: 'Ativa' as const,
+      id_transformacao: idTransformacao,
+    };
+    const avisoColuna = () =>
+      alert(
+        'A coluna "id_transformacao" ainda não existe no Supabase. Rode no SQL Editor:\n\n' +
+          'alter table dividas add column if not exists id_transformacao uuid;\n' +
+          'alter table abatimentos add column if not exists id_transformacao uuid;'
+      );
+
+    // 1. A dívida nova primeiro: se ela falhar, nada foi quitado.
+    const { data: debtData, error: debtError } = await db.from('dividas').insert(novaDivida);
+    if (debtError) {
+      console.error('Erro ao criar a dívida da transformação:', debtError);
+      if (/id_transformacao/i.test(String(debtError.message ?? ''))) avisoColuna();
+      else alert('Falha ao transformar as dívidas.');
+      return false;
+    }
+
+    // 2. As conversões: cada origem é quitada pelo saldo da data.
+    const conversoes = dados.origens.map((o) => ({
+      id_divida: o.id,
+      valor: o.saldo,
+      data_pagamento: dados.data,
+      descricao: `Transformada em "${dados.nova.descricao}"`,
+      id_transformacao: idTransformacao,
+    }));
+    const { data: payData, error: payError } = await db.from('abatimentos').insert(conversoes);
+    if (payError) {
+      // Sem as conversões a dívida nova duplicaria o saldo: desfaz.
+      console.error('Erro ao quitar as dívidas de origem:', payError);
+      await db.from('dividas').delete().eq('id', novaDivida.id);
+      if (/id_transformacao/i.test(String(payError.message ?? ''))) avisoColuna();
+      else alert('Falha ao transformar as dívidas. Nada foi alterado.');
+      return false;
+    }
+
+    if (!isSupabaseConfigured) {
+      const criada = (debtData?.[0] ?? novaDivida) as Debt;
+      setDebts((prev) => (prev.some((d) => d.id === criada.id) ? prev : [criada, ...prev]));
+      const novos = (Array.isArray(payData) ? payData : [payData]) as Payment[];
+      setPayments((prev) => [...prev, ...novos.filter((a) => !prev.some((p) => p.id === a.id))]);
+    }
+    return true;
+  };
+
+  /** Desfaz: apaga as conversões (as origens voltam a correr) e a dívida nova. */
+  const handleDesfazerTransformacao = async (idTransformacao: string) => {
+    try {
+      const { error: e1 } = await db.from('abatimentos').delete().eq('id_transformacao', idTransformacao);
+      if (e1) throw e1;
+      const { error: e2 } = await db.from('dividas').delete().eq('id_transformacao', idTransformacao);
+      if (e2) throw e2;
+      if (!isSupabaseConfigured) {
+        const removidas = new Set(debts.filter((d) => d.id_transformacao === idTransformacao).map((d) => d.id));
+        setPayments((prev) => prev.filter((p) => p.id_transformacao !== idTransformacao && !removidas.has(p.id_divida)));
+        setDebts((prev) => prev.filter((d) => d.id_transformacao !== idTransformacao));
+      }
+    } catch (err) {
+      console.error('Erro ao desfazer a transformação:', err);
+      alert('Erro ao desfazer a transformação.');
+    }
+  };
+
   // 6. Ações: Excluir Dívida
   const handleDeleteDebt = async (idDivida: string) => {
+    // A dívida nascida de uma transformação sai junto com as conversões.
+    const alvo = debts.find((d) => d.id === idDivida);
+    if (alvo?.id_transformacao) {
+      await handleDesfazerTransformacao(alvo.id_transformacao);
+      return;
+    }
     try {
       const { error } = await db.from('dividas').delete().eq('id', idDivida);
       if (error) throw error;
@@ -406,7 +489,14 @@ function App() {
             {/* Formulários abertos pelos botões do cabeçalho, logo abaixo dele */}
             {formAberto && (
               <div className="px-4 mb-4">
-                <DebtForm isOpen={formAberto === 'divida'} onClose={() => setFormAberto(null)} onAddDebt={handleAddDebt} />
+                <DebtForm
+                  isOpen={formAberto === 'divida'}
+                  onClose={() => setFormAberto(null)}
+                  onAddDebt={handleAddDebt}
+                  debts={debts}
+                  payments={payments}
+                  onTransformar={handleTransformar}
+                />
                 <PaymentForm
                   isOpen={formAberto === 'abatimento'}
                   onClose={() => setFormAberto(null)}
@@ -449,6 +539,7 @@ function App() {
                 debts={debts}
                 payments={payments}
                 onDeletePayment={handleDeletePayment}
+                onDesfazerTransformacao={handleDesfazerTransformacao}
               />
             </div>
             </div>

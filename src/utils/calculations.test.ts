@@ -4,6 +4,7 @@ import {
   calculateTotalSummary,
   groupPaymentsIntoEvents,
   parseLocalDate,
+  transformacoesInternas,
 } from './calculations';
 import type { Debt, Payment } from './calculations';
 
@@ -212,6 +213,58 @@ export function runMathTests() {
     'Valor aplicado limitado ao saldo da data',
     mutacoes[1].valor,
     round2((saldoNoPagamento - 500) * fator(10, dias(DATA_CEDO, DATA_QUITA)))
+  );
+
+  // 10. Transformação: duas dívidas viram uma. Os totais não podem contar o
+  // saldo convertido duas vezes, e o saldo tem de bater com o das origens.
+  const T = 'tr-1';
+  const DATA_T = '2026-03-01';
+  const origemA: Debt = { ...debtCompostos, id: 'orig-a', descricao: 'A', data_divida: '2026-01-01', valor_inicial: 1000, taxa_juros: 2 };
+  const origemB: Debt = { ...debtCompostos, id: 'orig-b', descricao: 'B', data_divida: '2026-02-01', valor_inicial: 500, taxa_juros: 5 };
+  const saldoA = calculateDebtDetails(origemA, [], parseLocalDate(DATA_T)).saldoAtual;
+  const saldoB = calculateDebtDetails(origemB, [], parseLocalDate(DATA_T)).saldoAtual;
+  const convertido = round2(saldoA + saldoB);
+  const nova: Debt = {
+    ...debtCompostos,
+    id: 'nova',
+    descricao: 'Renegociada',
+    data_divida: DATA_T,
+    valor_inicial: convertido,
+    taxa_juros: 1,
+    id_transformacao: T,
+  };
+  const conversoes: Payment[] = [
+    { ...pagamento('conv-a', 'orig-a', DATA_T, saldoA), id_transformacao: T },
+    { ...pagamento('conv-b', 'orig-b', DATA_T, saldoB), id_transformacao: T },
+  ];
+  const todas = [origemA, origemB, nova];
+  const DATA_DEPOIS = parseLocalDate('2026-06-01');
+  const resumoT = calculateTotalSummary(todas, conversoes, DATA_DEPOIS);
+  const jurosOrigens = round2(convertido - 1500);
+  const jurosNova = round2(convertido * fator(1, dias(DATA_T, '2026-06-01')) - convertido);
+  const internas = transformacoesInternas(todas, conversoes);
+
+  console.log('\n[10] Transformação de dívidas');
+  check('Origens quitadas na data', calculateDebtDetails(origemA, conversoes, DATA_DEPOIS).statusCalculado, 'Quitada');
+  check('Conversões reconhecidas como internas', internas.pagamentosInternos.size, 2);
+  check('Inicial = só o capital original', resumoT.totalOriginal, 1500);
+  check('Pagos não inclui a conversão', resumoT.totalAmortizado, 0);
+  check('Juros = origens até a data + nova depois', resumoT.totalJuros, round2(jurosOrigens + jurosNova), 0.02);
+  check('Saldo = só a dívida nova', resumoT.saldoTotal, round2(convertido + jurosNova), 0.02);
+  check(
+    'Identidade inicial + juros − pagos = saldo',
+    round2(resumoT.totalOriginal + resumoT.totalJuros - resumoT.totalAmortizado),
+    resumoT.saldoTotal,
+    0.02
+  );
+  const evT = groupPaymentsIntoEvents(conversoes, todas);
+  check('Conversões viram um único evento', evT.length, 1);
+  check('Evento marcado como transformação', evT[0].id_transformacao ?? '', T);
+  // Com um lado de fora (só a origem A), a conversão volta a ser pagamento daquela dívida.
+  check(
+    'Fora do conjunto, conversão conta como pago',
+    calculateTotalSummary([origemA], conversoes, DATA_DEPOIS).totalAmortizado,
+    saldoA
   );
 
   console.log(
