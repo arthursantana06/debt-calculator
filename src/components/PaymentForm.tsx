@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { X, Calendar, DollarSign, CheckSquare, Square, Coins } from 'lucide-react';
+import { X, Calendar, DollarSign, CheckSquare, Square, Coins, Tag } from 'lucide-react';
 import { calculateDebtDetails } from '../utils/calculations';
 import type { Debt, Payment } from '../utils/calculations';
 
@@ -9,7 +9,7 @@ interface PaymentFormProps {
   onClose: () => void;
   debts: Debt[];
   payments: Payment[];
-  onAddPayment: (allocations: { id_divida: string; valor: number }[], date: string) => Promise<boolean>;
+  onAddPayment: (allocations: { id_divida: string; valor: number }[], date: string, descricao: string) => Promise<boolean>;
 }
 
 export function PaymentForm({ debts, payments, onAddPayment, isOpen, onClose }: PaymentFormProps) {
@@ -17,6 +17,7 @@ export function PaymentForm({ debts, payments, onAddPayment, isOpen, onClose }: 
 
   // Estados do formulário
   const [valor, setValor] = useState('');
+  const [descricao, setDescricao] = useState('');
   const todayStr = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
   const [dataPagamento, setDataPagamento] = useState(todayStr);
   const [selectedDebtIds, setSelectedDebtIds] = useState<string[]>([]);
@@ -97,9 +98,10 @@ export function PaymentForm({ debts, payments, onAddPayment, isOpen, onClose }: 
 
     setLoading(true);
     try {
-      const success = await onAddPayment(allocations, dataPagamento);
+      const success = await onAddPayment(allocations, dataPagamento, descricao);
       if (success) {
         setValor('');
+        setDescricao('');
         setDataPagamento(todayStr);
         setSelectedDebtIds([]);
         onClose();
@@ -129,6 +131,21 @@ export function PaymentForm({ debts, payments, onAddPayment, isOpen, onClose }: 
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Campo: Descrição (nome do abatimento) */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-semibold text-zinc-500 flex items-center gap-1 uppercase tracking-wider">
+              <Tag className="w-3 h-3 text-zinc-650" /> Descrição
+            </label>
+            <input
+              type="text"
+              value={descricao}
+              onChange={(e) => setDescricao(e.target.value)}
+              placeholder="Ex.: PIX de março"
+              maxLength={120}
+              className="w-full bg-zinc-950 border border-zinc-900 rounded-lg px-3 py-2.5 text-xs text-zinc-200 placeholder-zinc-700 focus-minimal"
+            />
+          </div>
+
           {/* Campo: Valor */}
           <div className="space-y-1.5">
             <label className="text-[10px] font-semibold text-zinc-500 flex items-center gap-1 uppercase tracking-wider">

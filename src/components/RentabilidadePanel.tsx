@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X, LineChart, TrendingUp, TrendingDown, ChevronDown, Info, Loader2 } from 'lucide-react';
 import type { Debt, Payment } from '../utils/calculations';
+import { parseLocalDate, startOfDay, toDateKey } from '../utils/calculations';
+import type { SavedFlow } from '../utils/simulation';
 import {
   JANELA_RITMO_DIAS,
   calcularIndicadores,
@@ -26,6 +28,12 @@ import { COR, fmtBRL, fmtData, fmtPct } from '../utils/formatoGrafico';
 interface RentabilidadePanelProps {
   debts: Debt[];
   payments: Payment[];
+  /**
+   * Fluxo salvo a analisar. As mutações hipotéticas somam-se aos dados reais e
+   * a data de referência avança até a última transação planejada — as mesmas
+   * estatísticas da realidade, só que no fim do plano.
+   */
+  fluxo?: SavedFlow | null;
   onClose: () => void;
 }
 
@@ -41,7 +49,24 @@ const lerVisao = (): Visao => {
 
 type EstadoIpca = { status: 'carregando' | 'ok' | 'erro'; indice: IndiceIpca | null };
 
-export function RentabilidadePanel({ debts, payments, onClose }: RentabilidadePanelProps) {
+export function RentabilidadePanel({ debts: debtsReais, payments: paymentsReais, fluxo = null, onClose }: RentabilidadePanelProps) {
+  const debts = useMemo(() => (fluxo ? [...debtsReais, ...fluxo.dividas] : debtsReais), [debtsReais, fluxo]);
+  const payments = useMemo(
+    () => (fluxo ? [...paymentsReais, ...fluxo.abatimentos] : paymentsReais),
+    [paymentsReais, fluxo]
+  );
+
+  /** Data de referência: hoje, ou o fim do fluxo se ele termina no futuro. */
+  const ref = useMemo(() => {
+    const hoje = startOfDay(new Date());
+    if (!fluxo) return hoje;
+    const datas = [...fluxo.dividas.map((d) => d.data_divida), ...fluxo.abatimentos.map((p) => p.data_pagamento)];
+    const ultima = datas.reduce((max, d) => (d > max ? d : max), toDateKey(hoje));
+    return parseLocalDate(ultima);
+  }, [fluxo]);
+  const projetado = toDateKey(ref) > toDateKey(new Date());
+  const refTexto = fmtData(toDateKey(ref));
+
   const [visao, setVisao] = useState<Visao>(lerVisao);
   const [filtro, setFiltro] = useState<string>('todas');
   const [ipca, setIpca] = useState<EstadoIpca>({ status: 'carregando', indice: null });
@@ -84,11 +109,11 @@ export function RentabilidadePanel({ debts, payments, onClose }: RentabilidadePa
   );
 
   const indice = ipca.indice;
-  const ind = useMemo(() => calcularIndicadores(escopo, payments, visao, indice), [escopo, payments, visao, indice]);
-  const trajetoria = useMemo(() => trajetoriaSaldo(escopo, payments, indice), [escopo, payments, indice]);
-  const mensal = useMemo(() => fluxoMensal(escopo, payments), [escopo, payments]);
-  const equilibrio = useMemo(() => curvaEquilibrio(escopo, payments), [escopo, payments]);
-  const composicao = useMemo(() => composicaoPorDivida(escopo, payments, indice), [escopo, payments, indice]);
+  const ind = useMemo(() => calcularIndicadores(escopo, payments, visao, indice, ref), [escopo, payments, visao, indice, ref]);
+  const trajetoria = useMemo(() => trajetoriaSaldo(escopo, payments, indice, ref), [escopo, payments, indice, ref]);
+  const mensal = useMemo(() => fluxoMensal(escopo, payments, ref), [escopo, payments, ref]);
+  const equilibrio = useMemo(() => curvaEquilibrio(escopo, payments, ref), [escopo, payments, ref]);
+  const composicao = useMemo(() => composicaoPorDivida(escopo, payments, indice, ref), [escopo, payments, indice, ref]);
 
   const totalComposicao: ComposicaoDivida | undefined = useMemo(() => {
     if (composicao.length < 2) return undefined;
@@ -150,7 +175,7 @@ export function RentabilidadePanel({ debts, payments, onClose }: RentabilidadePa
     <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn">
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative w-full max-w-2xl bg-zinc-950 border-t md:border border-zinc-900 md:rounded-xl rounded-t-xl overflow-hidden minimal-panel z-10 animate-slideUp max-h-[94vh] flex flex-col">
+      <div className="relative w-full max-w-2xl lg:max-w-4xl bg-zinc-950 border-t md:border border-zinc-900 md:rounded-xl rounded-t-xl overflow-hidden minimal-panel z-10 animate-slideUp max-h-[94vh] flex flex-col">
         <div className="flex justify-center py-2 md:hidden">
           <div className="w-10 h-1 bg-zinc-900 rounded-full" />
         </div>
@@ -160,10 +185,14 @@ export function RentabilidadePanel({ debts, payments, onClose }: RentabilidadePa
           <div>
             <h3 className="font-bold text-zinc-100 text-xs uppercase tracking-wider flex items-center gap-1.5">
               <LineChart className="w-3.5 h-3.5 text-zinc-500" />
-              Rentabilidade Real
+              {fluxo ? `Rentabilidade · ${fluxo.nome}` : 'Rentabilidade Real'}
             </h3>
             <p className="text-[10px] text-zinc-550 mt-1 font-medium">
-              {credor ? 'Quanto as dívidas renderam acima da inflação' : 'Quanto as dívidas custaram acima da inflação'}
+              {fluxo
+                ? `Dados reais + fluxo planejado, ${projetado ? `projetado até ${refTexto}` : `até ${refTexto}`}`
+                : credor
+                ? 'Quanto as dívidas renderam acima da inflação'
+                : 'Quanto as dívidas custaram acima da inflação'}
             </p>
           </div>
           <button
@@ -256,8 +285,9 @@ export function RentabilidadePanel({ debts, payments, onClose }: RentabilidadePa
                   </div>
                 )}
                 <p className="mt-3 text-[10px] text-zinc-600 leading-relaxed max-w-sm mx-auto">
-                  Em reais de hoje: tudo o que {credor ? 'entrou e saiu' : 'você recebeu e pagou'}, corrigido pelo IPCA até
-                  hoje, mais o saldo em aberto.
+                  {projetado ? `Em reais de ${refTexto}` : 'Em reais de hoje'}: tudo o que{' '}
+                  {credor ? 'entrou e saiu' : 'você recebeu e pagou'}, corrigido pelo IPCA até{' '}
+                  {projetado ? `${refTexto} (meses futuros pela média dos últimos 12)` : 'hoje'}, mais o saldo em aberto.
                 </p>
               </div>
 

@@ -230,7 +230,7 @@ export function FlowSimulator({
     <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm animate-fadeIn">
       <div className="absolute inset-0" onClick={fechar} />
 
-      <div className="relative w-full max-w-md bg-zinc-950 border-t md:border border-zinc-900 md:rounded-xl rounded-t-xl overflow-hidden minimal-panel z-10 animate-slideUp max-h-[92vh] flex flex-col">
+      <div className="relative w-full max-w-md md:max-w-2xl lg:max-w-3xl bg-zinc-950 border-t md:border border-zinc-900 md:rounded-xl rounded-t-xl overflow-hidden minimal-panel z-10 animate-slideUp max-h-[92vh] flex flex-col">
         {/* Barra superior de toque para Mobile */}
         <div className="flex justify-center py-2 md:hidden">
           <div className="w-10 h-1 bg-zinc-900 rounded-full" />

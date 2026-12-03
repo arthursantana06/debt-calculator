@@ -26,6 +26,8 @@ export interface Payment {
   created_at: string;
   data_pagamento: string; // Formato YYYY-MM-DD
   valor: number;
+  /** Nome livre do abatimento (ex.: "PIX de março"). Opcional: registros antigos não têm. */
+  descricao?: string | null;
 }
 
 export interface CalculatedDebtDetails {
@@ -203,6 +205,8 @@ export interface PaymentEvent {
   data_pagamento: string;
   valorTotal: number;
   alocacoes: PaymentAllocation[];
+  /** Nome do abatimento, quando registrado. As linhas de um lote compartilham o mesmo. */
+  descricao?: string;
 }
 
 /** Tolerância, em ms, para considerar duas linhas parte do mesmo lote. */
@@ -248,8 +252,10 @@ export function groupPaymentsIntoEvents(payments: Payment[], debts: Debt[]): Pay
         descricao: descricaoDe(pay.id_divida),
         valor: Number(pay.valor) || 0,
       }));
+      const nome = lote.find((p) => p.descricao && p.descricao.trim())?.descricao?.trim();
       eventos.push({
         key: `${data}-${lote[0].id}`,
+        descricao: nome || undefined,
         data_pagamento: data,
         valorTotal: Math.round(alocacoes.reduce((s, a) => s + a.valor, 0) * 100) / 100,
         alocacoes,

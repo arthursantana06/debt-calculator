@@ -57,7 +57,7 @@ export function PaymentModal({
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Painel do Modal - Mobile Bottom Sheet ou Desktop Center */}
-      <div className="relative w-full max-w-md bg-zinc-950 border-t md:border border-zinc-900 md:rounded-xl rounded-t-xl overflow-hidden minimal-panel z-10 animate-slideUp">
+      <div className="relative w-full max-w-md md:max-w-xl bg-zinc-950 border-t md:border border-zinc-900 md:rounded-xl rounded-t-xl overflow-hidden minimal-panel z-10 animate-slideUp">
         {/* Barra superior de toque para Mobile */}
         <div className="flex justify-center py-2 md:hidden">
           <div className="w-10 h-1 bg-zinc-900 rounded-full" />

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { db, generateUUID, isSupabaseConfigured } from './supabaseClient';
 import type { Debt, Payment } from './utils/calculations';
 import type { SavedFlow } from './utils/simulation';
@@ -12,7 +12,7 @@ import { PaymentForm } from './components/PaymentForm';
 import { GlobalPaymentsList } from './components/GlobalPaymentsList';
 import { FlowSimulator } from './components/FlowSimulator';
 import { SavedFlowsList } from './components/SavedFlowsList';
-import { Scale, Loader2, FlaskConical, ListOrdered, LineChart, Plus } from 'lucide-react';
+import { Loader2, FlaskConical, ListOrdered, LineChart, Plus, Menu } from 'lucide-react';
 import { runMathTests } from './utils/calculations.test';
 
 // Os gráficos só são baixados quando o painel é aberto.
@@ -26,7 +26,10 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [selectedDebt, setSelectedDebt] = useState<Debt | null>(null);
   const [simulatorTab, setSimulatorTab] = useState<'calendario' | 'fluxo' | null>(null);
-  const [rentabilidadeAberta, setRentabilidadeAberta] = useState(false);
+  /** Rentabilidade aberta: `fluxo` null = só dados reais; um fluxo = reais + planejado. */
+  const [rentabilidade, setRentabilidade] = useState<{ fluxo: SavedFlow | null } | null>(null);
+  const [menuAberto, setMenuAberto] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   /** Formulário aberto pelo cabeçalho — um por vez; clicar de novo fecha. */
   const [formAberto, setFormAberto] = useState<'divida' | 'abatimento' | null>(null);
   const alternarForm = (qual: 'divida' | 'abatimento') => setFormAberto((atual) => (atual === qual ? null : qual));
@@ -34,6 +37,21 @@ function App() {
   const [flowsIndisponiveis, setFlowsIndisponiveis] = useState(false);
   /** Fluxo salvo aberto no simulador; null = simulação nova. */
   const [simulatorFlow, setSimulatorFlow] = useState<SavedFlow | null>(null);
+
+  // Fecha o menu de seções ao clicar fora ou apertar Esc.
+  useEffect(() => {
+    if (!menuAberto) return;
+    const fora = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuAberto(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenuAberto(false);
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', fora);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menuAberto]);
 
   // Executa testes matemáticos de comprovação no console para verificação
   useEffect(() => {
@@ -166,17 +184,26 @@ function App() {
   // 4. Ações: Adicionar Abatimento com Alocações Específicas
   const handleAddAllocatedPayments = async (
     allocations: { id_divida: string; valor: number }[],
-    data: string
+    data: string,
+    descricao = ''
   ) => {
     try {
+      const nome = descricao.trim();
       const newPayments = allocations.map((alloc) => ({
         valor: alloc.valor,
         data_pagamento: data,
         id_divida: alloc.id_divida,
+        // Só vai no insert quando preenchida: sem a coluna no banco, o abatimento sem nome continua funcionando.
+        ...(nome ? { descricao: nome } : {}),
       }));
 
       const { data: payData, error } = await db.from('abatimentos').insert(newPayments);
-      if (error) throw error;
+      if (error) {
+        if (nome && /descricao/i.test(String(error.message ?? ''))) {
+          alert('A coluna "descricao" ainda não existe na tabela abatimentos. Rode no SQL Editor do Supabase:\n\nalter table abatimentos add column if not exists descricao text;');
+        }
+        throw error;
+      }
 
       if (payData && !isSupabaseConfigured) {
         const addedPayments = Array.isArray(payData) ? payData : [payData];
@@ -292,20 +319,47 @@ function App() {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center overflow-x-hidden">
       {/* Header Container */}
-      <header className="w-full max-w-[28rem] px-4 pt-6 pb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2 min-w-0">
-          {/* No celular o ícone e o subtítulo saem, para os botões caberem ao lado do título */}
-          <div className="hidden sm:block p-2 border border-zinc-900 bg-zinc-900/15 rounded-lg">
-            <Scale className="w-4 h-4 text-zinc-400" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xs font-bold uppercase tracking-wider text-zinc-200 leading-none whitespace-nowrap">
-              Acerto de Contas
-            </h1>
-            <p className="hidden sm:block text-[10px] text-zinc-500 mt-1 font-medium leading-none">
-              Controle financeiro em tempo real
-            </p>
-          </div>
+      <header className="w-full max-w-[28rem] md:max-w-3xl lg:max-w-6xl px-4 pt-6 pb-3 flex items-center justify-between">
+        {/* Menu de seções: simulador, fluxo simplificado e rentabilidade */}
+        <div ref={menuRef} className="relative">
+          <button
+            onClick={() => setMenuAberto((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+              menuAberto
+                ? 'bg-zinc-800 border-zinc-700 text-zinc-100'
+                : 'bg-zinc-950 hover:bg-zinc-900 border-zinc-800 text-zinc-300'
+            }`}
+            aria-haspopup="menu"
+            aria-expanded={menuAberto}
+          >
+            <Menu className="w-3.5 h-3.5" /> Menu
+          </button>
+
+          {menuAberto && (
+            <div
+              role="menu"
+              className="absolute left-0 top-full mt-1.5 z-40 w-56 p-1 rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl shadow-black/60 animate-fadeIn"
+            >
+              {[
+                { rotulo: 'Simular Fluxo', Icone: FlaskConical, acao: () => abrirSimulador('calendario') },
+                { rotulo: 'Fluxo Simplificado', Icone: ListOrdered, acao: () => abrirSimulador('fluxo') },
+                { rotulo: 'Rentabilidade Real', Icone: LineChart, acao: () => setRentabilidade({ fluxo: null }) },
+              ].map(({ rotulo, Icone, acao }) => (
+                <button
+                  key={rotulo}
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuAberto(false);
+                    acao();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:bg-zinc-900 hover:text-white transition-colors cursor-pointer"
+                >
+                  <Icone className="w-3.5 h-3.5 text-zinc-500" />
+                  {rotulo}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Ações principais: registrar dívida e abatimento */}
@@ -336,7 +390,7 @@ function App() {
       </header>
 
       {/* Main Container */}
-      <main className="w-full max-w-[28rem] flex-1 flex flex-col py-2">
+      <main className="w-full max-w-[28rem] md:max-w-3xl lg:max-w-6xl flex-1 flex flex-col py-2">
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-20 text-zinc-550 space-y-3">
             <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
@@ -344,6 +398,9 @@ function App() {
           </div>
         ) : (
           <>
+            {/* PC: duas colunas (painel à esquerda, listas à direita). Celular e tablet: uma coluna, mesma ordem. */}
+            <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-4 lg:items-start">
+            <div className="space-y-4 lg:space-y-0">
             {/* Formulários abertos pelos botões do cabeçalho, logo abaixo dele */}
             {formAberto && (
               <div className="px-4 mb-4">
@@ -367,43 +424,19 @@ function App() {
             {/* Seção de Anotações */}
             <NotesSection />
 
-            <div className="grid grid-cols-1 gap-4 px-4 mb-4">
-              {/* Projeções: calendário de simulação e fluxo em lista */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => abrirSimulador('calendario')}
-                  className="flex items-center justify-center gap-1.5 py-3 bg-zinc-900/20 hover:bg-zinc-900 border border-zinc-900 text-zinc-400 hover:text-zinc-200 font-bold rounded-xl transition duration-150 cursor-pointer text-[10px] uppercase tracking-wider"
-                >
-                  <FlaskConical className="w-3.5 h-3.5" />
-                  Simular Fluxo
-                </button>
-                <button
-                  onClick={() => abrirSimulador('fluxo')}
-                  className="flex items-center justify-center gap-1.5 py-3 bg-zinc-900/20 hover:bg-zinc-900 border border-zinc-900 text-zinc-400 hover:text-zinc-200 font-bold rounded-xl transition duration-150 cursor-pointer text-[10px] uppercase tracking-wider"
-                >
-                  <ListOrdered className="w-3.5 h-3.5" />
-                  Fluxo Simplificado
-                </button>
-                <button
-                  onClick={() => setRentabilidadeAberta(true)}
-                  className="col-span-2 flex items-center justify-center gap-1.5 py-3 bg-zinc-900/20 hover:bg-zinc-900 border border-zinc-900 text-zinc-400 hover:text-zinc-200 font-bold rounded-xl transition duration-150 cursor-pointer text-[10px] uppercase tracking-wider"
-                >
-                  <LineChart className="w-3.5 h-3.5" />
-                  Rentabilidade Real
-                </button>
-              </div>
-            </div>
-
-            {/* Listas cronológicas */}
-            <div className="flex-1 space-y-4">
               <SavedFlowsList
                 flows={flows}
                 debts={debts}
                 payments={payments}
                 indisponivel={flowsIndisponiveis}
                 onOpenFlow={(flow) => abrirSimulador('calendario', flow)}
+                onOpenRentabilidade={(flow) => setRentabilidade({ fluxo: flow })}
                 onDeleteFlow={handleDeleteFlow}
               />
+            </div>
+
+            {/* Listas cronológicas */}
+            <div className="flex-1 space-y-4 mt-4 lg:mt-0">
               <DebtList
                 debts={debts}
                 payments={payments}
@@ -414,6 +447,7 @@ function App() {
                 payments={payments}
                 onDeletePayment={handleDeletePayment}
               />
+            </div>
             </div>
           </>
         )}
@@ -436,9 +470,15 @@ function App() {
       )}
 
       {/* Rentabilidade Real: indicadores e gráficos contra o IPCA */}
-      {rentabilidadeAberta && (
+      {rentabilidade && (
         <Suspense fallback={null}>
-          <RentabilidadePanel debts={debts} payments={payments} onClose={() => setRentabilidadeAberta(false)} />
+          <RentabilidadePanel
+            key={rentabilidade.fluxo?.id ?? 'real'}
+            debts={debts}
+            payments={payments}
+            fluxo={rentabilidade.fluxo}
+            onClose={() => setRentabilidade(null)}
+          />
         </Suspense>
       )}
 

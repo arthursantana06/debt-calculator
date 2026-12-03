@@ -202,8 +202,8 @@ export function buildFlowEntries(debts: Debt[], payments: Payment[], ate: Date):
         data: ev.data_pagamento,
         // Sem alvo, o abatimento não altera saldo nenhum — dizer por quê.
         descricao: unica
-          ? `Abatimento — ${debts.some((d) => d.id === ev.alocacoes[0].id_divida) ? ev.alocacoes[0].descricao : 'dívida removida'}`
-          : 'Abatimento',
+          ? `${ev.descricao ?? 'Abatimento'} — ${debts.some((d) => d.id === ev.alocacoes[0].id_divida) ? ev.alocacoes[0].descricao : 'dívida removida'}`
+          : ev.descricao ?? 'Abatimento',
         valor: -ev.valorTotal,
         simulado: isSimulated(ev.alocacoes[0].id),
         alocacoes: unica ? undefined : ev.alocacoes.map((a) => ({ descricao: a.descricao, valor: a.valor })),

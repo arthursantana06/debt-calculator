@@ -9,6 +9,7 @@ import {
   TrendingDown,
   TrendingUp,
   AlertTriangle,
+  LineChart,
 } from 'lucide-react';
 import type { Debt, Payment } from '../utils/calculations';
 import { buildPlannedEntries } from '../utils/simulation';
@@ -21,6 +22,8 @@ interface SavedFlowsListProps {
   /** true quando a tabela `fluxos_salvos` não respondeu (ainda não foi criada). */
   indisponivel: boolean;
   onOpenFlow: (flow: SavedFlow) => void;
+  /** Abre a Rentabilidade Real com os dados reais + este fluxo. */
+  onOpenRentabilidade: (flow: SavedFlow) => void;
   onDeleteFlow: (id: string) => Promise<void>;
 }
 
@@ -38,6 +41,7 @@ export function SavedFlowsList({
   payments,
   indisponivel,
   onOpenFlow,
+  onOpenRentabilidade,
   onDeleteFlow,
 }: SavedFlowsListProps) {
   if (!indisponivel && flows.length === 0) return null;
@@ -65,6 +69,7 @@ export function SavedFlowsList({
               debts={debts}
               payments={payments}
               onOpen={() => onOpenFlow(flow)}
+              onRentabilidade={() => onOpenRentabilidade(flow)}
               onDelete={() => onDeleteFlow(flow.id)}
             />
           ))}
@@ -79,12 +84,14 @@ function FlowCard({
   debts,
   payments,
   onOpen,
+  onRentabilidade,
   onDelete,
 }: {
   flow: SavedFlow;
   debts: Debt[];
   payments: Payment[];
   onOpen: () => void;
+  onRentabilidade: () => void;
   onDelete: () => Promise<void>;
 }) {
   const [aberto, setAberto] = useState(false);
@@ -189,12 +196,18 @@ function FlowCard({
             )}
           </div>
 
-          <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
+          <div className="grid grid-cols-[1fr_1fr_auto] gap-2 pt-1">
             <button
               onClick={onOpen}
               className="flex items-center justify-center gap-1.5 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-bold rounded-lg text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
             >
-              <FlaskConical className="w-3.5 h-3.5" /> Abrir no simulador
+              <FlaskConical className="w-3.5 h-3.5" /> Simulador
+            </button>
+            <button
+              onClick={onRentabilidade}
+              className="flex items-center justify-center gap-1.5 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-zinc-100 font-bold rounded-lg text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
+            >
+              <LineChart className="w-3.5 h-3.5" /> Rentabilidade
             </button>
             <button
               onClick={handleDelete}

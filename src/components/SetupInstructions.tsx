@@ -32,7 +32,8 @@ create table abatimentos (
   id_divida uuid references dividas(id) on delete cascade not null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   data_pagamento date not null,
-  valor numeric(12, 2) not null
+  valor numeric(12, 2) not null,
+  descricao text
 );
 
 -- 3. Criar Tabela de Fluxos Simulados Salvos (apenas as mutações hipotéticas)
@@ -64,7 +65,10 @@ create policy "anon acessa notas" on notas for all to anon using (true) with che
 
 -- 6. Ativar Realtime para dívidas e abatimentos
 alter publication supabase_realtime add table dividas;
-alter publication supabase_realtime add table abatimentos;`;
+alter publication supabase_realtime add table abatimentos;
+
+-- 7. Banco já existente: nome do abatimento (descrição livre)
+alter table abatimentos add column if not exists descricao text;`;
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text);

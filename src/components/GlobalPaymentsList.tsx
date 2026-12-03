@@ -2,6 +2,12 @@ import { useState } from 'react';
 import { Calendar, Trash2, Coins, CornerDownRight } from 'lucide-react';
 import { groupPaymentsIntoEvents } from '../utils/calculations';
 import type { Payment, Debt } from '../utils/calculations';
+import { SearchBar } from './SearchBar';
+import { PERIODO_VAZIO, dentroDoPeriodo } from '../utils/periodo';
+import type { Periodo } from '../utils/periodo';
+import { Paginacao } from './Paginacao';
+
+const ITENS_POR_PAGINA = 5;
 
 interface GlobalPaymentsListProps {
   debts: Debt[];
@@ -11,6 +17,9 @@ interface GlobalPaymentsListProps {
 
 export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalPaymentsListProps) {
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [termo, setTermo] = useState('');
+  const [periodo, setPeriodo] = useState<Periodo>(PERIODO_VAZIO);
+  const [pagina, setPagina] = useState(1);
 
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -28,6 +37,21 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
 
   // Um abatimento repartido entre várias dívidas vira um único card.
   const eventos = groupPaymentsIntoEvents(payments, debts);
+
+  // Pesquisa pelo nome do abatimento ou pelo nome das dívidas abatidas.
+  const busca = termo.trim().toLowerCase();
+  const filtrados = eventos.filter(
+    (ev) =>
+      dentroDoPeriodo(ev.data_pagamento, periodo) &&
+      (!busca ||
+        (ev.descricao ?? '').toLowerCase().includes(busca) ||
+        ev.alocacoes.some((a) => a.descricao.toLowerCase().includes(busca)))
+  );
+  const filtrando = Boolean(busca || periodo.de || periodo.ate);
+
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / ITENS_POR_PAGINA));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const visiveis = filtrados.slice((paginaAtual - 1) * ITENS_POR_PAGINA, paginaAtual * ITENS_POR_PAGINA);
 
   const removerLinhas = async (chave: string, ids: string[]) => {
     setLoadingKey(chave);
@@ -64,13 +88,30 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
       <div className="flex items-center justify-between border-b border-zinc-900 pb-2.5">
         <h4 className="font-semibold text-xs uppercase tracking-wider text-zinc-400">Histórico de Abatimentos</h4>
         <span className="text-[9px] uppercase tracking-wider font-semibold text-zinc-650 bg-zinc-900/50 px-2 py-0.5 rounded border border-zinc-900 font-mono">
-          Total: {eventos.length}
+          Total: {filtrando ? `${filtrados.length}/${eventos.length}` : eventos.length}
         </span>
       </div>
 
-      {eventos.length > 0 ? (
+      {eventos.length > 0 && (
+        <SearchBar
+          termo={termo}
+          onTermo={(v) => {
+            setTermo(v);
+            setPagina(1);
+          }}
+          periodo={periodo}
+          onPeriodo={(p) => {
+            setPeriodo(p);
+            setPagina(1);
+          }}
+          placeholder="Pesquisar abatimento ou dívida..."
+          rotuloData="data do pagamento"
+        />
+      )}
+
+      {visiveis.length > 0 ? (
         <div className="grid grid-cols-1 gap-2">
-          {eventos.map((ev) => {
+          {visiveis.map((ev) => {
             const ids = ev.alocacoes.map((a) => a.id);
             const repartido = ev.alocacoes.length > 1;
             const ocupado = loadingKey === ev.key || ids.some((id) => loadingKey === id);
@@ -83,9 +124,9 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
                 {/* Cabeçalho do abatimento: data, total e exclusão do evento inteiro */}
                 <div className="flex items-center justify-between gap-3">
                   <div className="space-y-1 min-w-0">
-                    <h5 className="font-semibold text-zinc-200 leading-snug flex items-center gap-1.5">
+                    <h5 className="font-semibold text-zinc-200 leading-snug flex items-center gap-1.5 min-w-0">
                       <Coins className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
-                      Abatimento
+                      <span className="truncate">{ev.descricao ?? 'Abatimento'}</span>
                       {repartido && (
                         <span className="text-[9px] font-medium text-zinc-500 bg-zinc-900 border border-zinc-850 px-1 py-0.5 rounded">
                           {ev.alocacoes.length} dívidas
@@ -146,9 +187,11 @@ export function GlobalPaymentsList({ debts, payments, onDeletePayment }: GlobalP
         </div>
       ) : (
         <div className="text-center py-8 bg-zinc-900/5 rounded-lg border border-dashed border-zinc-900 text-[11px] text-zinc-650 italic leading-relaxed">
-          Nenhum abatimento foi registrado ainda.
+          {eventos.length > 0 ? 'Nenhum abatimento corresponde à pesquisa.' : 'Nenhum abatimento foi registrado ainda.'}
         </div>
       )}
+
+      <Paginacao pagina={paginaAtual} totalPaginas={totalPaginas} onPagina={setPagina} />
     </div>
   );
 }

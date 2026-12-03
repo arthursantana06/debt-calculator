@@ -1,8 +1,12 @@
 import { useState } from 'react';
-import { Search, FolderKanban, Archive } from 'lucide-react';
+import { FolderKanban, Archive } from 'lucide-react';
 import { calculateDebtDetails } from '../utils/calculations';
 import type { Debt, Payment } from '../utils/calculations';
 import { DebtItem } from './DebtItem';
+import { SearchBar } from './SearchBar';
+import { PERIODO_VAZIO, dentroDoPeriodo } from '../utils/periodo';
+import type { Periodo } from '../utils/periodo';
+import { Paginacao } from './Paginacao';
 
 interface DebtListProps {
   debts: Debt[];
@@ -12,14 +16,17 @@ interface DebtListProps {
 
 export function DebtList({ debts, payments, onSelectDebt }: DebtListProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [periodo, setPeriodo] = useState<Periodo>(PERIODO_VAZIO);
   const [currentPage, setCurrentPage] = useState(1);
   const [mostrarArquivadas, setMostrarArquivadas] = useState(false);
   const ITEMS_PER_PAGE = 5;
 
   // Filtra as dívidas
   const filteredDebts = debts.filter((debt) => {
-    // Busca por descrição/motivo
-    return debt.descricao.toLowerCase().includes(searchTerm.toLowerCase());
+    // Busca por descrição/motivo e, se definido, pela data da dívida
+    return (
+      debt.descricao.toLowerCase().includes(searchTerm.toLowerCase()) && dentroDoPeriodo(debt.data_divida, periodo)
+    );
   });
 
   /**
@@ -34,10 +41,15 @@ export function DebtList({ debts, payments, onSelectDebt }: DebtListProps) {
     (d.vigente && d.statusCalculado === 'Quitada' ? arquivadas : ativas).push(debt);
   });
 
-  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchTerm(e.target.value);
+  const handleSearchChange = (v: string) => {
+    setSearchTerm(v);
     setCurrentPage(1); // Reseta a página ao realizar pesquisa
   };
+  const handlePeriodoChange = (p: Periodo) => {
+    setPeriodo(p);
+    setCurrentPage(1);
+  };
+  const filtrando = Boolean(searchTerm || periodo.de || periodo.ate);
 
   // Lógica de Paginação — só as dívidas em aberto entram na paginação
   const totalItems = ativas.length;
@@ -48,22 +60,15 @@ export function DebtList({ debts, payments, onSelectDebt }: DebtListProps) {
 
   return (
     <div className="w-full px-4 space-y-4">
-      {/* Barra de Filtro e Busca */}
-      <div className="space-y-3">
-        {/* Campo Busca */}
-        <div className="relative">
-          <span className="absolute left-3 top-2.5 text-zinc-650">
-            <Search className="w-3.5 h-3.5" />
-          </span>
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={handleSearchChange}
-            placeholder="Pesquisar por motivo..."
-            className="w-full bg-zinc-950 border border-zinc-900 rounded-lg pl-9 pr-4 py-2 text-xs text-zinc-200 placeholder-zinc-700 focus-minimal font-normal"
-          />
-        </div>
-      </div>
+      {/* Busca por motivo; a lupa abre o filtro por período */}
+      <SearchBar
+        termo={searchTerm}
+        onTermo={handleSearchChange}
+        periodo={periodo}
+        onPeriodo={handlePeriodoChange}
+        placeholder="Pesquisar por motivo..."
+        rotuloData="data da dívida"
+      />
 
       {/* Lista de Cards */}
       <div className="space-y-3.5 pb-2">
@@ -81,7 +86,7 @@ export function DebtList({ debts, payments, onSelectDebt }: DebtListProps) {
             <FolderKanban className="w-10 h-10 text-zinc-700 mx-auto mb-3 stroke-[1.2]" />
             <h5 className="font-semibold text-zinc-400 text-xs uppercase tracking-wider">Nenhuma dívida em aberto</h5>
             <p className="text-[11px] text-zinc-650 mt-1 max-w-xs mx-auto leading-relaxed">
-              {searchTerm
+              {filtrando
                 ? 'Nenhum resultado corresponde à sua pesquisa.'
                 : arquivadas.length > 0
                   ? 'Tudo quitado. As dívidas encerradas ficam no arquivo abaixo.'
@@ -91,30 +96,7 @@ export function DebtList({ debts, payments, onSelectDebt }: DebtListProps) {
         )}
       </div>
 
-      {/* Sistema de Paginação Minimalista */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between pt-3 border-t border-zinc-900/60 text-[9px] uppercase tracking-wider font-semibold">
-          <button
-            onClick={() => setCurrentPage(() => Math.max(1, paginaAtual - 1))}
-            disabled={paginaAtual === 1}
-            className="px-2.5 py-1.5 bg-zinc-900/50 hover:bg-zinc-900 border border-zinc-900 rounded hover:text-white text-zinc-500 transition-colors cursor-pointer disabled:opacity-20 disabled:pointer-events-none"
-          >
-            Anterior
-          </button>
-
-          <span className="text-zinc-500">
-            Página <span className="text-zinc-300 font-mono">{paginaAtual}</span> de <span className="text-zinc-300 font-mono">{totalPages}</span>
-          </span>
-
-          <button
-            onClick={() => setCurrentPage(() => Math.min(totalPages, paginaAtual + 1))}
-            disabled={paginaAtual === totalPages}
-            className="px-2.5 py-1.5 bg-zinc-900/50 hover:bg-zinc-900 border border-zinc-900 rounded hover:text-white text-zinc-500 transition-colors cursor-pointer disabled:opacity-20 disabled:pointer-events-none"
-          >
-            Próxima
-          </button>
-        </div>
-      )}
+      <Paginacao pagina={paginaAtual} totalPaginas={totalPages} onPagina={setCurrentPage} />
 
       {/* Dívidas arquivadas — fora do fluxo principal, atrás de um link */}
       {arquivadas.length > 0 && (
